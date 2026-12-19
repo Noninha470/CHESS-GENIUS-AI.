@@ -1,44 +1,68 @@
-
-name: Build Chess Genius AI
+name: Build Chess Genius AI APK
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
     steps:
-      - name: Baixar projeto
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Extrair arquivos
-        run: unzip -q CHESS-GENIUS-AI-starter.zip -d .
-
-      - name: Configurar Java
+      - name: Preparar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Instalar Android SDK
-        run: |
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
-          yes | sdkmanager --licenses
-
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Preparar Android SDK
+        uses: android-actions/setup-android@v4
         with:
-          gradle-version: '8.9'
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
-      - name: Compilar APK
-        working-directory: CHESS-GENIUS-AI
-        run: gradle assembleDebug
+      - name: Preparar Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
 
-      - name: Salvar APK
+      - name: Extrair o projeto
+        shell: bash
+        run: |
+          test -f CHESS-GENIUS-AI-starter.zip || { echo "Arquivo CHESS-GENIUS-AI-starter.zip não encontrado na raiz do repositório."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/chess-project"
+          unzip -q CHESS-GENIUS-AI-starter.zip -d "$RUNNER_TEMP/chess-project"
+          test -f "$RUNNER_TEMP/chess-project/CHESS-GENIUS-AI/settings.gradle.kts" || { echo "O ZIP não tem a pasta CHESS-GENIUS-AI/settings.gradle.kts esperada."; exit 1; }
+
+      - name: Rodar testes e compilar APK
+        shell: bash
+        run: |
+          PROJECT_DIR="$RUNNER_TEMP/chess-project/CHESS-GENIUS-AI"
+          gradle --no-daemon -p "$PROJECT_DIR" testDebugUnitTest assembleDebug
+
+      - name: Publicar APK de depuração
         uses: actions/upload-artifact@v4
         with:
-          name: CHESS-GENIUS-AI-APK
-          path: CHESS-GENIUS-AI/app/build/outputs/apk/debug/app-debug.apk
+          name: CHESS-GENIUS-AI-debug-apk
+          path: "$RUNNER_TEMP/chess-project/CHESS-GENIUS-AI/app/build/outputs/apk/debug/app-debug.apk"
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publicar relatórios de teste
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CHESS-GENIUS-AI-test-reports
+          path: "$RUNNER_TEMP/chess-project/CHESS-GENIUS-AI/app/build/reports/tests/testDebugUnitTest/"
+          if-no-files-found: ignore
+          retention-days: 7
+
